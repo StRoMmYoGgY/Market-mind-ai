@@ -1,4 +1,4 @@
-import { Candle, MarketQuote, ProviderStatus, MarketType } from '../types/market';
+import { CandleSeriesResponse, MarketQuote, ProviderStatus, MarketType } from '../types/market';
 
 /**
  * Client-Side Market Data Service
@@ -15,13 +15,13 @@ export async function getMarketQuote(symbol: string, market: MarketType = 'crypt
   return await res.json();
 }
 
-// 2. Fetch market candles
+// 2. Fetch market candles (full real-data metadata, zero fake fallbacks)
 export async function getMarketCandles(
   symbol: string,
   market: MarketType = 'crypto',
   interval: string = '1h',
-  limit: number = 100
-): Promise<{ candles: Candle[]; provider: string; symbol: string; market: string }> {
+  limit: number = 150
+): Promise<CandleSeriesResponse> {
   const res = await fetch(
     `/api/market/candles?symbol=${encodeURIComponent(symbol)}&market=${market}&interval=${interval}&limit=${limit}`
   );
@@ -36,6 +36,8 @@ export async function getMarketOverview(): Promise<{
   crypto: MarketQuote[];
   forex: MarketQuote[];
   stocks: MarketQuote[];
+  indianEquities?: MarketQuote[];
+  commodities?: MarketQuote[];
   timestamp: number;
 }> {
   const res = await fetch('/api/market/overview');
@@ -46,8 +48,10 @@ export async function getMarketOverview(): Promise<{
 }
 
 // 4. Search financial instruments
-export async function searchInstruments(query: string = '') {
-  const res = await fetch(`/api/market/search?q=${encodeURIComponent(query)}`);
+export async function searchInstruments(query: string = '', market: string = 'all') {
+  const res = await fetch(
+    `/api/market/search?q=${encodeURIComponent(query)}&market=${encodeURIComponent(market)}`
+  );
   if (!res.ok) {
     throw new Error('Failed to search instruments');
   }
@@ -144,6 +148,50 @@ export async function requestAIMarketSummary(marketOverview: any) {
   }
   return await res.json();
 }
+
+// 8b. Institutional Flow Intelligence Feed
+export async function getInstitutionalFlow(region: string = 'all') {
+  const res = await fetch(`/api/institutional/flow?region=${encodeURIComponent(region)}`);
+  if (!res.ok) {
+    throw new Error('Failed to fetch institutional flow intelligence');
+  }
+  return await res.json();
+}
+
+// 8c. Institutional Batch Market Scanner OHLCV Snapshot
+export async function getInstitutionalScanFeed(market: string = 'all', timeframe: string = '1d') {
+  const res = await fetch(
+    `/api/institutional/scan?market=${encodeURIComponent(market)}&timeframe=${encodeURIComponent(timeframe)}`
+  );
+  if (!res.ok) {
+    throw new Error('Failed to fetch institutional scan universe');
+  }
+  return await res.json();
+}
+
+// 8d. Gemini Institutional & Order Block 10-Part Analyst
+export async function requestInstitutionalAIAnalysis(payload: {
+  symbol: string;
+  market: string;
+  price: number;
+  currency?: string;
+  scoreCard: any;
+  orderBlockSummary: any;
+  flowContext?: any;
+  multiTimeframe?: any;
+}) {
+  const res = await fetch('/api/ai/institutional-analysis', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || 'Institutional AI analysis failed');
+  }
+  return await res.json();
+}
+
 
 // 9. Real-Time Binance Vision WebSocket Client
 type PriceCallback = (price: number, symbol: string) => void;

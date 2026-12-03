@@ -1,4 +1,4 @@
-export type MarketType = 'stocks' | 'crypto' | 'forex' | 'commodities';
+export type MarketType = 'stocks' | 'indian_equities' | 'crypto' | 'forex' | 'commodities';
 
 export type MarketDataType = 'live' | 'delayed' | 'historical' | 'end_of_day' | 'reference';
 
@@ -129,3 +129,91 @@ export interface ScannerResult {
   timestamp: number;
   provider: string;
 }
+
+export interface CandleSeriesResponse {
+  symbol: string;
+  market: string;
+  interval: string;
+  candles: Candle[];
+  provider: string;
+  dataType?: MarketDataType;
+  dataFreshness?: 'realtime' | 'fresh' | 'delayed' | 'stale' | 'unavailable';
+  supportedIntervals?: Timeframe[];
+  aggregatedFrom?: string;
+  unavailableReason?: string;
+  timestamp: number;
+  count: number;
+}
+
+export type DrawingToolType = 'cursor' | 'horizontal' | 'trendline' | 'support' | 'resistance';
+
+export interface ChartDrawing {
+  id: string;
+  userId: string;
+  symbol: string;
+  market: string;
+  type: 'horizontal' | 'trendline' | 'support' | 'resistance';
+  price: number;
+  price2?: number;
+  time1?: number;
+  time2?: number;
+  label: string;
+  color?: string;
+  createdAt: string;
+}
+
+export type OrderBlockType = 'BULLISH_OB' | 'BEARISH_OB';
+export type OrderBlockStatus = 'ACTIVE_UNTESTED' | 'RETESTED_HOLDING' | 'INVALIDATED';
+
+export interface OrderBlock {
+  id: string;
+  type: OrderBlockType;
+  timeframe: string;
+  top: number;
+  bottom: number;
+  midpoint: number;
+  formationTime: number;
+  formationDate: string;
+  confirmationStatus: 'CONFIRMED_BOS' | 'CONFIRMED_CHOCH' | 'DISPLACEMENT_ONLY';
+  retestStatus: OrderBlockStatus;
+  retestCount: number;
+  invalidationLevel: number;
+  volumeRatio: number;
+  volumeConfirmed: boolean;
+  confluenceScore: number;
+  explanation: string;
+}
+
+export interface StructureEvent {
+  id: string;
+  type: 'BOS_BULLISH' | 'BOS_BEARISH' | 'CHOCH_BULLISH' | 'CHOCH_BEARISH';
+  price: number;
+  time: number;
+  date: string;
+  description: string;
+}
+
+export interface LiquidityZone {
+  id: string;
+  type: 'EQUAL_HIGHS' | 'EQUAL_LOWS' | 'LIQUIDITY_SWEEP_HIGH' | 'LIQUIDITY_SWEEP_LOW' | 'SUPPLY_ZONE' | 'DEMAND_ZONE';
+  top: number;
+  bottom: number;
+  time: number;
+  date: string;
+  swept: boolean;
+  description: string;
+}
+
+export interface OrderBlockAnalysis {
+  symbol: string;
+  timeframe: string;
+  marketBias: 'Bullish' | 'Bearish' | 'Neutral';
+  orderBlocks: OrderBlock[];
+  structureEvents: StructureEvent[];
+  liquidityZones: LiquidityZone[];
+  nearestBullishOB?: OrderBlock;
+  nearestBearishOB?: OrderBlock;
+  candlesAnalyzed: number;
+  summary: string;
+}
+

@@ -80,6 +80,14 @@ function setLocal<T>(key: string, data: T): void {
   }
 }
 
+function stripUndefined<T extends Record<string, any>>(obj: T): T {
+  const clean: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) clean[k] = v;
+  }
+  return clean as T;
+}
+
 // ----------------------------------------------------
 // Paper Trading Persistence
 // ----------------------------------------------------
@@ -133,7 +141,7 @@ export async function savePaperAccount(account: PaperAccount): Promise<void> {
   if (account.userId && account.userId !== 'guest') {
     try {
       const docRef = doc(db, 'paperAccounts', account.userId);
-      await setDoc(docRef, account, { merge: true });
+      await setDoc(docRef, stripUndefined(account), { merge: true });
     } catch (err) {
       console.warn('Firestore savePaperAccount error:', err);
     }
@@ -178,7 +186,7 @@ export async function savePaperOrder(order: PaperOrder): Promise<void> {
   if (order.userId && order.userId !== 'guest') {
     try {
       const docRef = doc(db, 'paperOrders', order.id);
-      await setDoc(docRef, order, { merge: true });
+      await setDoc(docRef, stripUndefined(order), { merge: true });
     } catch (err) {
       console.warn('Firestore savePaperOrder error:', err);
     }
@@ -237,7 +245,7 @@ export async function addToWatchlist(item: WatchlistItem): Promise<void> {
 
   if (item.userId && item.userId !== 'guest') {
     try {
-      await setDoc(doc(db, 'watchlists', item.id), item);
+      await setDoc(doc(db, 'watchlists', item.id), stripUndefined(item));
     } catch (err) {
       console.warn('Firestore addToWatchlist error:', err);
     }
@@ -296,7 +304,7 @@ export async function saveTradingJournal(entry: TradingJournalEntry): Promise<vo
 
   if (entry.userId && entry.userId !== 'guest') {
     try {
-      await setDoc(doc(db, 'tradingJournals', entry.id), entry, { merge: true });
+      await setDoc(doc(db, 'tradingJournals', entry.id), stripUndefined(entry), { merge: true });
     } catch (err) {
       console.warn('Firestore saveTradingJournal error:', err);
     }
@@ -335,9 +343,148 @@ export async function saveUserRiskLimits(userId: string, limits: RiskLimits): Pr
 
   if (userId && userId !== 'guest') {
     try {
-      await setDoc(doc(db, 'userSettings', userId), { riskLimits: limits, updatedAt: new Date().toISOString() }, { merge: true });
+      await setDoc(doc(db, 'userSettings', userId), { userId, riskLimits: limits, updatedAt: new Date().toISOString() }, { merge: true });
     } catch (err) {
       console.warn('Firestore saveUserRiskLimits error:', err);
     }
   }
 }
+
+// ----------------------------------------------------
+// Structured Firestore Error Handler (Firebase Integration Skill)
+// ----------------------------------------------------
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+  };
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+// ----------------------------------------------------
+// Chart Drawings Persistence (Per User & Instrument)
+// ----------------------------------------------------
+import type { ChartDrawing } from '../types/market';
+
+export async function getChartDrawings(userId: string, symbol: string): Promise<ChartDrawing[]> {
+  const cleanSym = symbol.toUpperCase();
+  const localKey = `drawings:${userId || 'guest'}:${cleanSym}`;
+  const localDrawings = getLocal<ChartDrawing[]>(localKey, []);
+
+  if (!userId || userId === 'guest') return localDrawings;
+
+  try {
+    const q = query(
+      collection(db, 'chartDrawings'),
+      where('userId', '==', userId),
+      where('symbol', '==', cleanSym)
+    );
+    const snap = await getDocs(q);
+    if (!snap.empty) {
+      const items = snap.docs.map((d) => d.data() as ChartDrawing);
+      setLocal(localKey, items);
+      return items;
+    }
+  } catch (err) {
+    console.warn('Firestore getChartDrawings fallback:', err);
+  }
+
+  return localDrawings;
+}
+
+export async function saveChartDrawing(drawing: ChartDrawing): Promise<void> {
+  const cleanSym = drawing.symbol.toUpperCase();
+  const localKey = `drawings:${drawing.userId || 'guest'}:${cleanSym}`;
+  const current = getLocal<ChartDrawing[]>(localKey, []);
+  const sanitized: ChartDrawing = {
+    id: drawing.id.slice(0, 128),
+    userId: drawing.userId.slice(0, 128),
+    symbol: cleanSym.slice(0, 32),
+    market: drawing.market.slice(0, 32),
+    type: drawing.type,
+    price: Number(drawing.price),
+    ...(drawing.price2 !== undefined ? { price2: Number(drawing.price2) } : {}),
+    ...(drawing.time1 !== undefined ? { time1: Number(drawing.time1) } : {}),
+    ...(drawing.time2 !== undefined ? { time2: Number(drawing.time2) } : {}),
+    label: drawing.label.slice(0, 64),
+    ...(drawing.color ? { color: drawing.color.slice(0, 32) } : {}),
+    createdAt: drawing.createdAt,
+  };
+
+  const idx = current.findIndex((d) => d.id === sanitized.id);
+  if (idx >= 0) current[idx] = sanitized;
+  else current.push(sanitized);
+  setLocal(localKey, current);
+
+  if (drawing.userId && drawing.userId !== 'guest') {
+    try {
+      await setDoc(doc(db, 'chartDrawings', sanitized.id), sanitized);
+    } catch (err) {
+      console.warn('Firestore saveChartDrawing error:', err);
+    }
+  }
+}
+
+export async function deleteChartDrawing(userId: string, symbol: string, drawingId: string): Promise<void> {
+  const cleanSym = symbol.toUpperCase();
+  const localKey = `drawings:${userId || 'guest'}:${cleanSym}`;
+  const current = getLocal<ChartDrawing[]>(localKey, []);
+  setLocal(localKey, current.filter((d) => d.id !== drawingId));
+
+  if (userId && userId !== 'guest') {
+    try {
+      await deleteDoc(doc(db, 'chartDrawings', drawingId));
+    } catch (err) {
+      console.warn('Firestore deleteChartDrawing error:', err);
+    }
+  }
+}
+
+export async function clearChartDrawings(userId: string, symbol: string): Promise<void> {
+  const cleanSym = symbol.toUpperCase();
+  const localKey = `drawings:${userId || 'guest'}:${cleanSym}`;
+  const current = getLocal<ChartDrawing[]>(localKey, []);
+  setLocal(localKey, []);
+
+  if (userId && userId !== 'guest') {
+    for (const d of current) {
+      try {
+        await deleteDoc(doc(db, 'chartDrawings', d.id));
+      } catch (err) {
+        console.warn('Firestore clearChartDrawings item error:', err);
+      }
+    }
+  }
+}
+

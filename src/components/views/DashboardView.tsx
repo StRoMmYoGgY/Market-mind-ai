@@ -45,9 +45,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, userId
   }>({ crypto: [], forex: [], stocks: [] });
 
   const [activeSymbol, setActiveSymbol] = useState('BTC');
-  const [activeMarket, setActiveMarket] = useState<'crypto' | 'stocks' | 'forex'>('crypto');
+  const [activeMarket, setActiveMarket] = useState<'crypto' | 'stocks' | 'forex' | 'indian_equities' | 'commodities'>('crypto');
   const [candles, setCandles] = useState<Candle[]>([]);
   const [candlesProvider, setCandlesProvider] = useState('Binance Vision');
+  const [supportedIntervals, setSupportedIntervals] = useState<Timeframe[] | undefined>(undefined);
+  const [dataType, setDataType] = useState<any>('live');
+  const [dataFreshness, setDataFreshness] = useState<string>('fresh');
+  const [aggregatedFrom, setAggregatedFrom] = useState<string | undefined>(undefined);
+  const [chartLoading, setChartLoading] = useState(false);
+  const [chartError, setChartError] = useState<string | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>('1h');
   const [watchlist, setWatchlist] = useState<any[]>([]);
   const [aiSummary, setAiSummary] = useState<{
@@ -91,14 +97,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, userId
   // Load chart data for active symbol
   useEffect(() => {
     let isMounted = true;
-    getMarketCandles(activeSymbol, activeMarket, timeframe, 80)
+    setChartLoading(true);
+    setChartError(null);
+    getMarketCandles(activeSymbol, activeMarket, timeframe, 120)
       .then((res) => {
         if (isMounted) {
-          setCandles(res.candles);
-          setCandlesProvider(res.provider);
+          setCandles(res.candles || []);
+          setCandlesProvider(res.provider || '');
+          setSupportedIntervals(res.supportedIntervals);
+          setDataType(res.dataType || 'live');
+          setDataFreshness(res.dataFreshness || 'fresh');
+          setAggregatedFrom(res.aggregatedFrom);
+          if (res.unavailableReason) setChartError(res.unavailableReason);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (isMounted) setChartError(err?.message || 'Unable to load chart candles');
+      })
+      .finally(() => {
+        if (isMounted) setChartLoading(false);
+      });
 
     // Subscribe to live websocket ticks if crypto
     let unsub: (() => void) | undefined;
@@ -160,10 +178,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, userId
             <span>Sync Feeds</span>
           </button>
           <button
-            onClick={() => onNavigate('paper-trading', { symbol: activeSymbol, market: activeMarket })}
+            onClick={() => onNavigate('mt5-terminal', { symbol: activeSymbol, market: activeMarket })}
             className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold font-mono text-slate-950 transition hover:bg-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.25)]"
           >
-            <span>Trade {activeSymbol}</span>
+            <span>Open Terminal ({activeSymbol})</span>
             <ArrowUpRight size={14} />
           </button>
         </div>
@@ -275,10 +293,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, userId
           <FinancialChart
             candles={candles}
             symbol={activeSymbol}
+            market={activeMarket}
             provider={candlesProvider}
             selectedInterval={timeframe}
             onSelectInterval={setTimeframe}
-            height={380}
+            height={420}
+            loading={chartLoading}
+            error={chartError}
+            supportedIntervals={supportedIntervals}
+            dataType={dataType}
+            dataFreshness={dataFreshness}
+            aggregatedFrom={aggregatedFrom}
+            userId={userId}
+            onSymbolChange={(sym, mkt) => {
+              setActiveSymbol(sym);
+              if (mkt) setActiveMarket(mkt as any);
+            }}
+            onTradeAction={() => onNavigate('mt5-terminal', { symbol: activeSymbol, market: activeMarket })}
           />
 
           {/* Quick Action Bar under chart */}

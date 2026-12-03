@@ -1,61 +1,365 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ----------------------------------------------------
+    // Primitive Helpers
+    // ----------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
-    
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
     }
 
-    // Health / Connectivity Check Document
+    function isStringBounded(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidMarket(market) {
+      return market in ['stocks', 'indian_equities', 'crypto', 'forex', 'commodities'];
+    }
+
+    // ----------------------------------------------------
+    // Entity Validation Blueprints
+    // ----------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isStringBounded(data.uid, 128)
+        && isStringBounded(data.email, 256)
+        && (!('displayName' in data) || isStringBounded(data.displayName, 128))
+        && (!('photoURL' in data) || isStringBounded(data.photoURL, 512))
+        && (!('createdAt' in data) || isStringBounded(data.createdAt, 64))
+        && (!('updatedAt' in data) || isStringBounded(data.updatedAt, 64));
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll(['userId'])
+        && data.keys().hasOnly([
+          'userId', 'defaultMarket', 'theme', 'maxRiskPerTrade',
+          'maxDailyLoss', 'maxDrawdown', 'maxPortfolioExposure',
+          'defaultStartingCapital', 'riskLimits', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isStringBounded(data.userId, 128)
+        && (!('defaultMarket' in data) || isStringBounded(data.defaultMarket, 32))
+        && (!('theme' in data) || isStringBounded(data.theme, 32))
+        && (!('maxRiskPerTrade' in data) || data.maxRiskPerTrade is number)
+        && (!('maxDailyLoss' in data) || data.maxDailyLoss is number)
+        && (!('maxDrawdown' in data) || data.maxDrawdown is number)
+        && (!('maxPortfolioExposure' in data) || data.maxPortfolioExposure is number)
+        && (!('defaultStartingCapital' in data) || data.defaultStartingCapital is number)
+        && (!('riskLimits' in data) || (
+          data.riskLimits is map
+          && data.riskLimits.keys().hasOnly([
+            'maxRiskPerTradePercent', 'maxDailyLossAmount',
+            'maxDrawdownPercent', 'maxPortfolioExposurePercent',
+            'maxAssetConcentrationPercent'
+          ])
+        ))
+        && (!('updatedAt' in data) || isStringBounded(data.updatedAt, 64));
+    }
+
+    function isValidWatchlistItem(data, watchlistId) {
+      return data.keys().hasAll(['id', 'userId', 'symbol', 'market'])
+        && data.keys().hasOnly(['id', 'userId', 'symbol', 'name', 'market', 'notes', 'addedAt'])
+        && data.id == watchlistId
+        && isValidId(data.id)
+        && data.userId == request.auth.uid
+        && isStringBounded(data.symbol, 32)
+        && isValidMarket(data.market)
+        && (!('name' in data) || isStringBounded(data.name, 128))
+        && (!('notes' in data) || isStringBounded(data.notes, 512))
+        && (!('addedAt' in data) || isStringBounded(data.addedAt, 64));
+    }
+
+    function isValidPaperAccount(data, userId) {
+      return data.keys().hasAll(['userId', 'balance', 'initialBalance', 'currency'])
+        && data.keys().hasOnly([
+          'userId', 'balance', 'initialBalance', 'currency',
+          'equity', 'margin', 'freeMargin', 'marginLevel',
+          'leverage', 'realizedPnl', 'unrealizedPnl',
+          'totalReturnPercent', 'winRate', 'totalTrades', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.balance is number
+        && data.initialBalance is number && data.initialBalance > 0
+        && isStringBounded(data.currency, 16)
+        && (!('equity' in data) || data.equity is number)
+        && (!('margin' in data) || data.margin is number)
+        && (!('freeMargin' in data) || data.freeMargin is number)
+        && (!('marginLevel' in data) || data.marginLevel is number)
+        && (!('leverage' in data) || (data.leverage is number && data.leverage >= 1 && data.leverage <= 1000))
+        && (!('realizedPnl' in data) || data.realizedPnl is number)
+        && (!('unrealizedPnl' in data) || data.unrealizedPnl is number)
+        && (!('totalReturnPercent' in data) || data.totalReturnPercent is number)
+        && (!('winRate' in data) || data.winRate is number)
+        && (!('totalTrades' in data) || data.totalTrades is number)
+        && (!('updatedAt' in data) || isStringBounded(data.updatedAt, 64));
+    }
+
+    function isValidPaperOrder(data, orderId) {
+      return data.keys().hasAll(['id', 'userId', 'symbol', 'market', 'side', 'quantity', 'price', 'status'])
+        && data.keys().hasOnly([
+          'id', 'ticket', 'userId', 'symbol', 'name', 'market',
+          'type', 'orderType', 'side', 'quantity', 'price',
+          'executedPrice', 'stopLoss', 'takeProfit', 'fee',
+          'slippage', 'margin', 'status', 'providerSource',
+          'createdAt', 'filledAt', 'closedAt', 'closePrice',
+          'realizedPnl', 'notes'
+        ])
+        && data.id == orderId
+        && isValidId(data.id)
+        && data.userId == request.auth.uid
+        && isStringBounded(data.symbol, 32)
+        && isValidMarket(data.market)
+        && data.side in ['BUY', 'SELL']
+        && data.quantity is number && data.quantity > 0
+        && data.price is number && data.price >= 0
+        && data.status in ['OPEN', 'PENDING', 'FILLED', 'CANCELLED', 'CLOSED']
+        && (!('ticket' in data) || data.ticket is number)
+        && (!('name' in data) || isStringBounded(data.name, 128))
+        && (!('type' in data) || isStringBounded(data.type, 32))
+        && (!('orderType' in data) || isStringBounded(data.orderType, 32))
+        && (!('executedPrice' in data) || data.executedPrice is number)
+        && (!('stopLoss' in data) || data.stopLoss is number)
+        && (!('takeProfit' in data) || data.takeProfit is number)
+        && (!('fee' in data) || data.fee is number)
+        && (!('slippage' in data) || data.slippage is number)
+        && (!('margin' in data) || data.margin is number)
+        && (!('providerSource' in data) || isStringBounded(data.providerSource, 128))
+        && (!('createdAt' in data) || isStringBounded(data.createdAt, 64))
+        && (!('filledAt' in data) || isStringBounded(data.filledAt, 64))
+        && (!('closedAt' in data) || isStringBounded(data.closedAt, 64))
+        && (!('closePrice' in data) || data.closePrice is number)
+        && (!('realizedPnl' in data) || data.realizedPnl is number)
+        && (!('notes' in data) || isStringBounded(data.notes, 512));
+    }
+
+    function isValidTradingJournal(data, journalId) {
+      return data.keys().hasAll(['id', 'userId', 'symbol', 'market', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'symbol', 'market', 'approach', 'strategy',
+          'entryPrice', 'exitPrice', 'stopLoss', 'takeProfit',
+          'plannedRisk', 'actualResult', 'tradeRationale',
+          'behavioralNotes', 'mistakes', 'lessonsLearned',
+          'createdAt', 'aiReview'
+        ])
+        && data.id == journalId
+        && isValidId(data.id)
+        && data.userId == request.auth.uid
+        && isStringBounded(data.symbol, 32)
+        && isValidMarket(data.market)
+        && isStringBounded(data.createdAt, 64)
+        && (!('approach' in data) || isStringBounded(data.approach, 32))
+        && (!('strategy' in data) || isStringBounded(data.strategy, 128))
+        && (!('entryPrice' in data) || data.entryPrice is number)
+        && (!('exitPrice' in data) || data.exitPrice is number)
+        && (!('stopLoss' in data) || data.stopLoss is number)
+        && (!('takeProfit' in data) || data.takeProfit is number)
+        && (!('plannedRisk' in data) || data.plannedRisk is number)
+        && (!('actualResult' in data) || data.actualResult is number)
+        && (!('tradeRationale' in data) || isStringBounded(data.tradeRationale, 4000))
+        && (!('behavioralNotes' in data) || isStringBounded(data.behavioralNotes, 4000))
+        && (!('mistakes' in data) || isStringBounded(data.mistakes, 4000))
+        && (!('lessonsLearned' in data) || isStringBounded(data.lessonsLearned, 4000))
+        && (!('aiReview' in data) || isStringBounded(data.aiReview, 8000));
+    }
+
+    function isValidStrategy(data, strategyId) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'type'])
+        && data.keys().hasOnly(['id', 'userId', 'name', 'type', 'description', 'params', 'createdAt'])
+        && data.id == strategyId
+        && isValidId(data.id)
+        && data.userId == request.auth.uid
+        && isStringBounded(data.name, 128)
+        && isStringBounded(data.type, 64)
+        && (!('description' in data) || isStringBounded(data.description, 1000))
+        && (!('params' in data) || isStringBounded(data.params, 4000))
+        && (!('createdAt' in data) || isStringBounded(data.createdAt, 64));
+    }
+
+    function isValidChartDrawing(data, drawingId) {
+      return data.keys().hasAll(['id', 'userId', 'symbol', 'market', 'type', 'price', 'label', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'symbol', 'market', 'type',
+          'price', 'price2', 'time1', 'time2',
+          'label', 'color', 'createdAt'
+        ])
+        && data.id == drawingId
+        && isValidId(data.id)
+        && data.userId == request.auth.uid
+        && isStringBounded(data.symbol, 32)
+        && isValidMarket(data.market)
+        && data.type in ['horizontal', 'trendline', 'support', 'resistance']
+        && data.price is number
+        && isStringBounded(data.label, 64)
+        && isStringBounded(data.createdAt, 64)
+        && (!('price2' in data) || data.price2 is number)
+        && (!('time1' in data) || data.time1 is number)
+        && (!('time2' in data) || data.time2 is number)
+        && (!('color' in data) || isStringBounded(data.color, 32));
+    }
+
+    // ----------------------------------------------------
+    // Collection Match Blocks
+    // ----------------------------------------------------
+
+    // Health / Connectivity Check Document (Strict single-doc read only)
     match /test/{docId} {
-      allow read: if true;
+      allow get: if docId == 'connection';
     }
 
-    // Users
+    // Private User Profiles (PII Isolated to Owner Only)
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
+      allow delete: if isOwner(userId);
     }
-    
-    // User Settings
+
+    // User Risk & Workspace Settings
     match /userSettings/{userId} {
-      allow read, write: if isOwner(userId);
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserSettings(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidUserSettings(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'defaultMarket', 'theme', 'maxRiskPerTrade',
+          'maxDailyLoss', 'maxDrawdown', 'maxPortfolioExposure',
+          'defaultStartingCapital', 'riskLimits', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId);
     }
-    
-    // Watchlists
+
+    // User Watchlists
     match /watchlists/{watchlistId} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(watchlistId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(watchlistId) && isValidWatchlistItem(incoming(), watchlistId);
+      allow update: if isSignedIn()
+        && isValidId(watchlistId)
+        && existing().userId == request.auth.uid
+        && isValidWatchlistItem(incoming(), watchlistId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'name']);
+      allow delete: if isSignedIn() && isValidId(watchlistId) && existing().userId == request.auth.uid;
     }
-    
-    // Paper Accounts
+
+    // Paper Trading Accounts
     match /paperAccounts/{userId} {
-      allow read, write: if isOwner(userId);
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidPaperAccount(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidPaperAccount(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'balance', 'initialBalance', 'currency', 'equity',
+          'margin', 'freeMargin', 'marginLevel', 'leverage',
+          'realizedPnl', 'unrealizedPnl', 'totalReturnPercent',
+          'winRate', 'totalTrades', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId);
     }
-    
-    // Paper Orders
+
+    // Paper Orders & Positions (Locked once CLOSED or CANCELLED)
     match /paperOrders/{orderId} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(orderId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(orderId) && isValidPaperOrder(incoming(), orderId);
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && existing().userId == request.auth.uid
+        && !(existing().status in ['CLOSED', 'CANCELLED'])
+        && isValidPaperOrder(incoming(), orderId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'quantity', 'price', 'executedPrice', 'stopLoss', 'takeProfit',
+          'fee', 'slippage', 'margin', 'status', 'filledAt',
+          'closedAt', 'closePrice', 'realizedPnl', 'notes'
+        ]);
+      allow delete: if isSignedIn() && isValidId(orderId) && existing().userId == request.auth.uid;
     }
-    
-    // Trading Journals
+
+    // Trading Journal Entries
     match /tradingJournals/{journalId} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(journalId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(journalId) && isValidTradingJournal(incoming(), journalId);
+      allow update: if isSignedIn()
+        && isValidId(journalId)
+        && existing().userId == request.auth.uid
+        && isValidTradingJournal(incoming(), journalId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'approach', 'strategy', 'entryPrice', 'exitPrice',
+          'stopLoss', 'takeProfit', 'plannedRisk', 'actualResult',
+          'tradeRationale', 'behavioralNotes', 'mistakes',
+          'lessonsLearned', 'aiReview'
+        ]);
+      allow delete: if isSignedIn() && isValidId(journalId) && existing().userId == request.auth.uid;
     }
-    
-    // Strategies
+
+    // Saved Strategies
     match /strategies/{strategyId} {
-      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(strategyId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(strategyId) && isValidStrategy(incoming(), strategyId);
+      allow update: if isSignedIn()
+        && isValidId(strategyId)
+        && existing().userId == request.auth.uid
+        && isValidStrategy(incoming(), strategyId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'description', 'params']);
+      allow delete: if isSignedIn() && isValidId(strategyId) && existing().userId == request.auth.uid;
+    }
+
+    // Interactive Chart Drawings
+    match /chartDrawings/{drawingId} {
+      allow get: if isSignedIn() && isValidId(drawingId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(drawingId) && isValidChartDrawing(incoming(), drawingId);
+      allow update: if isSignedIn()
+        && isValidId(drawingId)
+        && existing().userId == request.auth.uid
+        && isValidChartDrawing(incoming(), drawingId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['price', 'price2', 'time1', 'time2', 'label', 'color']);
+      allow delete: if isSignedIn() && isValidId(drawingId) && existing().userId == request.auth.uid;
     }
   }
 }

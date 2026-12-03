@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { getMarketQuote, getMarketCandles, requestAIResearch } from '../../services/marketApi';
 import { generateTechnicalSnapshot } from '../../services/technicalAnalysis';
+import { analyzeOrderBlocks } from '../../services/orderBlockEngine';
 import { AIResearchReport, MarketType } from '../../types/market';
 
 interface AiResearchViewProps {
@@ -32,7 +33,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
   );
   const [timeframe, setTimeframe] = useState('1h');
   const [userQuery, setUserQuery] = useState(
-    'Evaluate technical posture, bullish/bearish scenario probabilities, and invalidation levels.'
+    'Evaluate technical posture, Order Block structure, bullish/bearish scenario probabilities, and invalidation levels.'
   );
 
   const [loading, setLoading] = useState(false);
@@ -46,18 +47,25 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
       // 1. Fetch verified quote and candles
       const [quote, candlesData] = await Promise.all([
         getMarketQuote(symbol, market),
-        getMarketCandles(symbol, market, timeframe, 80),
+        getMarketCandles(symbol, market, timeframe, 120),
       ]);
 
-      // 2. Deterministically calculate technical indicators
+      // 2. Deterministically calculate technical indicators & Smart Money Order Blocks
       const technicalSnapshot = generateTechnicalSnapshot(candlesData.candles);
+      const obContext = analyzeOrderBlocks(candlesData.candles, quote.symbol, timeframe);
 
       // 3. Send verified context to Gemini Research Desk
       const aiReport = await requestAIResearch({
         symbol: quote.symbol,
         market: quote.marketType,
         currentPrice: quote.price,
-        indicators: technicalSnapshot,
+        indicators: {
+          ...technicalSnapshot,
+          orderBlockBias: obContext.marketBias,
+          nearestBullishOB: obContext.nearestBullishOB,
+          nearestBearishOB: obContext.nearestBearishOB,
+          recentStructureEvent: obContext.structureEvents[0],
+        },
         timeframe,
         userQuery,
       });
@@ -84,16 +92,16 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               AI RESEARCH DESK
             </h1>
             <span className="rounded bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-mono text-emerald-400">
-              Gemini 3.8 Flash
+              Gemini Quantitative Analyst
             </span>
           </div>
           <p className="text-xs text-slate-400 font-mono">
-            Quantitative Research Workspace • Verified Market Feeds & Deterministic Math
+            Quantitative Research Workspace • Verified Market Feeds, Order Blocks & Deterministic Math
           </p>
         </div>
 
         <button
-          onClick={() => onNavigate('paper-trading', { symbol, market })}
+          onClick={() => onNavigate('mt5-terminal', { symbol, market })}
           className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold font-mono text-slate-950 hover:bg-emerald-400 transition"
         >
           <span>Trade {symbol}</span>
@@ -111,7 +119,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               type="text"
               value={symbol}
               onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-              placeholder="e.g. BTC, NVDA, EUR/USD"
+              placeholder="e.g. BTC, NVDA, RELIANCE.NS, XAUUSD"
               className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none"
             />
           </div>
@@ -125,8 +133,10 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-mono text-white focus:border-emerald-500 focus:outline-none"
             >
               <option value="crypto">Cryptocurrency (Binance Vision Spot)</option>
-              <option value="stocks">US Equities (Alpha Vantage / Stooq)</option>
-              <option value="forex">Foreign Exchange (Frankfurter ECB / Alpha Vantage)</option>
+              <option value="stocks">US Equities (NYSE / NASDAQ)</option>
+              <option value="indian_equities">Indian Equities (NSE .NS)</option>
+              <option value="forex">Foreign Exchange (Interbank / ECB)</option>
+              <option value="commodities">Commodities (Gold XAUUSD / Silver)</option>
             </select>
           </div>
 

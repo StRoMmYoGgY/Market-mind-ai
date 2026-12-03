@@ -69,7 +69,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     if (onSelectInstrument) {
       onSelectInstrument(item.symbol, item.market);
     }
-    setActiveView('explorer');
+    if (activeView !== 'mt5-terminal') {
+      setActiveView('explorer');
+    }
   };
 
   return (
@@ -142,19 +144,15 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
         </div>
 
-        {/* Right: Data Feed Indicator & Auth */}
+        {/* Right: Data Sources Link & Auth */}
         <div className="flex items-center gap-2.5 sm:gap-4">
-          {/* Real-time Data Freshness Badge */}
           <button
             onClick={() => setActiveView('data-sources')}
-            title="Data Sources Status"
-            className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-950/40 px-2.5 py-1 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-900/50"
+            title="Data Sources & Diagnostics"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-700/70 bg-slate-900/80 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-emerald-500/40 hover:text-emerald-300"
           >
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
-            </span>
-            <span className="hidden sm:inline font-mono">LIVE FEED</span>
+            <Database size={13} className="text-emerald-400" />
+            <span className="hidden sm:inline font-mono">Data Feeds</span>
           </button>
 
           {/* User Sign-In / Account Dropdown */}

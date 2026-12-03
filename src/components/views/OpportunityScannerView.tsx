@@ -47,8 +47,9 @@ export const OpportunityScannerView: React.FC<OpportunityScannerViewProps> = ({
   }, [marketFilter, profileFilter]);
 
   const handleSaveWatchlist = async (res: ScannerResult) => {
+    const safeSym = res.symbol.replace(/[^a-zA-Z0-9_-]/g, '_');
     await addToWatchlist({
-      id: `${userId}_${res.market}_${res.symbol}_${Date.now()}`,
+      id: `${userId}_${res.market}_${safeSym}_${Date.now()}`,
       userId,
       symbol: res.symbol,
       name: res.name,

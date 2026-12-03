@@ -216,8 +216,25 @@ export function getInstrumentSpec(symbol: string): InstrumentSpecification {
   }
   if (clean.includes('BTC')) return INSTRUMENT_SPECIFICATIONS.BTC;
   if (clean.includes('ETH')) return INSTRUMENT_SPECIFICATIONS.ETH;
-  if (clean.includes('EUR') || clean.includes('GBP') || clean.includes('JPY') || clean.includes('USD')) {
+  if (clean.includes('EUR') || clean.includes('GBP') || clean.includes('JPY') || clean.includes('USD') || clean.includes('INR')) {
     return INSTRUMENT_SPECIFICATIONS['EUR/USD'];
+  }
+  if (symbol.toUpperCase().endsWith('.NS') || symbol.toUpperCase().endsWith('.BO')) {
+    return {
+      symbol: symbol.toUpperCase(),
+      name: `${symbol.toUpperCase()} (NSE India)`,
+      market: 'indian_equities',
+      contractSize: 1,
+      digits: 2,
+      minLot: 1,
+      maxLot: 10000,
+      lotStep: 1,
+      tickSize: 0.05,
+      tickValue: 0.05,
+      defaultSpreadPoints: 5,
+      commissionPerLot: 0.02,
+      quoteCurrency: 'INR',
+    };
   }
 
   // Generic Stock

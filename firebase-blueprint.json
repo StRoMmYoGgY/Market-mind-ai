@@ -5,12 +5,12 @@
       "description": "User profile information",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" },
-        "email": { "type": "string" },
-        "displayName": { "type": "string" },
-        "photoURL": { "type": "string" },
-        "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" }
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["uid", "email"]
     },
@@ -19,15 +19,16 @@
       "description": "User preferences and risk configurations",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "defaultMarket": { "type": "string" },
-        "theme": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "defaultMarket": { "type": "string", "maxLength": 32 },
+        "theme": { "type": "string", "maxLength": 32 },
         "maxRiskPerTrade": { "type": "number" },
         "maxDailyLoss": { "type": "number" },
         "maxDrawdown": { "type": "number" },
         "maxPortfolioExposure": { "type": "number" },
         "defaultStartingCapital": { "type": "number" },
-        "updatedAt": { "type": "string" }
+        "riskLimits": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["userId"]
     },
@@ -36,13 +37,13 @@
       "description": "User saved watchlist entry",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
-        "symbol": { "type": "string" },
-        "name": { "type": "string" },
-        "market": { "type": "string" },
-        "notes": { "type": "string" },
-        "addedAt": { "type": "string" }
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "symbol": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 128 },
+        "market": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 512 },
+        "addedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "userId", "symbol", "market"]
     },
@@ -51,12 +52,21 @@
       "description": "Paper trading simulated cash and equity state",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 128 },
         "balance": { "type": "number" },
         "initialBalance": { "type": "number" },
-        "currency": { "type": "string" },
+        "currency": { "type": "string", "maxLength": 16 },
+        "equity": { "type": "number" },
+        "margin": { "type": "number" },
+        "freeMargin": { "type": "number" },
+        "marginLevel": { "type": "number" },
+        "leverage": { "type": "number" },
         "realizedPnl": { "type": "number" },
-        "updatedAt": { "type": "string" }
+        "unrealizedPnl": { "type": "number" },
+        "totalReturnPercent": { "type": "number" },
+        "winRate": { "type": "number" },
+        "totalTrades": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["userId", "balance", "initialBalance", "currency"]
     },
@@ -65,23 +75,31 @@
       "description": "Simulated paper trading order",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
-        "symbol": { "type": "string" },
-        "market": { "type": "string" },
-        "type": { "type": "string" },
-        "side": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128 },
+        "ticket": { "type": "number" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "symbol": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 128 },
+        "market": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "maxLength": 32 },
+        "orderType": { "type": "string", "maxLength": 32 },
+        "side": { "type": "string", "enum": ["BUY", "SELL"] },
         "quantity": { "type": "number" },
         "price": { "type": "number" },
+        "executedPrice": { "type": "number" },
         "stopLoss": { "type": "number" },
         "takeProfit": { "type": "number" },
         "fee": { "type": "number" },
-        "status": { "type": "string" },
-        "createdAt": { "type": "string" },
-        "filledAt": { "type": "string" },
-        "closedAt": { "type": "string" },
+        "slippage": { "type": "number" },
+        "margin": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "PENDING", "FILLED", "CANCELLED", "CLOSED"] },
+        "providerSource": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "filledAt": { "type": "string", "maxLength": 64 },
+        "closedAt": { "type": "string", "maxLength": 64 },
         "closePrice": { "type": "number" },
-        "realizedPnl": { "type": "number" }
+        "realizedPnl": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 512 }
       },
       "required": ["id", "userId", "symbol", "market", "side", "quantity", "price", "status"]
     },
@@ -90,24 +108,24 @@
       "description": "User trading journal entry with reflection and review",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
-        "symbol": { "type": "string" },
-        "market": { "type": "string" },
-        "approach": { "type": "string" },
-        "strategy": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "symbol": { "type": "string", "maxLength": 32 },
+        "market": { "type": "string", "maxLength": 32 },
+        "approach": { "type": "string", "maxLength": 32 },
+        "strategy": { "type": "string", "maxLength": 128 },
         "entryPrice": { "type": "number" },
         "exitPrice": { "type": "number" },
         "stopLoss": { "type": "number" },
         "takeProfit": { "type": "number" },
         "plannedRisk": { "type": "number" },
         "actualResult": { "type": "number" },
-        "tradeRationale": { "type": "string" },
-        "behavioralNotes": { "type": "string" },
-        "mistakes": { "type": "string" },
-        "lessonsLearned": { "type": "string" },
-        "createdAt": { "type": "string" },
-        "aiReview": { "type": "string" }
+        "tradeRationale": { "type": "string", "maxLength": 4000 },
+        "behavioralNotes": { "type": "string", "maxLength": 4000 },
+        "mistakes": { "type": "string", "maxLength": 4000 },
+        "lessonsLearned": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "aiReview": { "type": "string", "maxLength": 8000 }
       },
       "required": ["id", "userId", "symbol", "market", "createdAt"]
     },
@@ -116,15 +134,35 @@
       "description": "User configured backtesting or trading strategy",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
-        "name": { "type": "string" },
-        "type": { "type": "string" },
-        "description": { "type": "string" },
-        "params": { "type": "string" },
-        "createdAt": { "type": "string" }
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "params": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "userId", "name", "type"]
+    },
+    "ChartDrawing": {
+      "title": "ChartDrawing",
+      "description": "User saved interactive chart drawing (horizontal, trendline, support, resistance)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "symbol": { "type": "string", "maxLength": 32 },
+        "market": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["horizontal", "trendline", "support", "resistance"] },
+        "price": { "type": "number" },
+        "price2": { "type": "number" },
+        "time1": { "type": "number" },
+        "time2": { "type": "number" },
+        "label": { "type": "string", "maxLength": 64 },
+        "color": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "symbol", "market", "type", "price", "label", "createdAt"]
     }
   },
   "firestore": {
@@ -155,6 +193,10 @@
     "/strategies/{strategyId}": {
       "schema": "SavedStrategy",
       "description": "User saved strategies"
+    },
+    "/chartDrawings/{drawingId}": {
+      "schema": "ChartDrawing",
+      "description": "User saved chart annotations per instrument"
     }
   }
 }

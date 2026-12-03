@@ -13,6 +13,8 @@ import { TradingJournalView } from './components/views/TradingJournalView';
 import { PerformanceAnalyticsView } from './components/views/PerformanceAnalyticsView';
 import { DataSourcesView } from './components/views/DataSourcesView';
 import { SettingsView } from './components/views/SettingsView';
+import { MT5TerminalView } from './components/views/MT5TerminalView';
+import { InstitutionalIntelligenceView, InstitutionalTabId } from './components/views/InstitutionalIntelligenceView';
 import { auth, loginAsGuest } from './services/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 
@@ -90,6 +92,17 @@ export default function App() {
         <main className="flex-1 overflow-x-hidden min-h-[calc(100vh-3.75rem)] pb-12">
           {activeView === 'dashboard' && (
             <DashboardView onNavigate={handleNavigate} userId={userId} />
+          )}
+          {activeView === 'mt5-terminal' && (
+            <MT5TerminalView userId={userId} initialInstrument={activeInstrument} />
+          )}
+          {activeView.startsWith('inst-') && (
+            <InstitutionalIntelligenceView
+              initialTab={(activeView.replace('inst-', '') as InstitutionalTabId) || 'overview'}
+              initialInstrument={activeInstrument}
+              onNavigate={handleNavigate}
+              userId={userId}
+            />
           )}
           {activeView === 'explorer' && (
             <MarketExplorerView

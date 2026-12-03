@@ -43,6 +43,11 @@ export const MarketExplorerView: React.FC<MarketExplorerViewProps> = ({
   const [quote, setQuote] = useState<MarketQuote | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [candlesProvider, setCandlesProvider] = useState('');
+  const [supportedIntervals, setSupportedIntervals] = useState<Timeframe[] | undefined>(undefined);
+  const [dataType, setDataType] = useState<any>('live');
+  const [dataFreshness, setDataFreshness] = useState<string>('fresh');
+  const [aggregatedFrom, setAggregatedFrom] = useState<string | undefined>(undefined);
+  const [chartError, setChartError] = useState<string | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>('1h');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
@@ -55,20 +60,29 @@ export const MarketExplorerView: React.FC<MarketExplorerViewProps> = ({
   // Fetch quote and candles
   const loadMarketData = async (symbol: string, market: MarketType, tf: Timeframe) => {
     setLoading(true);
+    setChartError(null);
     try {
       const [q, cRes] = await Promise.all([
         getMarketQuote(symbol, market),
-        getMarketCandles(symbol, market, tf, 100),
+        getMarketCandles(symbol, market, tf, 150),
       ]);
       setQuote(q);
-      setCandles(cRes.candles);
-      setCandlesProvider(cRes.provider);
+      setCandles(cRes.candles || []);
+      setCandlesProvider(cRes.provider || '');
+      setSupportedIntervals(cRes.supportedIntervals);
+      setDataType(cRes.dataType || q.dataType);
+      setDataFreshness(cRes.dataFreshness || q.dataFreshness);
+      setAggregatedFrom(cRes.aggregatedFrom);
+      if (cRes.unavailableReason) {
+        setChartError(cRes.unavailableReason);
+      }
 
       // Check watchlist
       const wList = await getWatchlist(userId);
       setIsSavedInWatchlist(wList.some((w) => w.symbol === symbol && w.market === market));
-    } catch (err) {
+    } catch (err: any) {
       console.warn('Market explorer load error:', err);
+      setChartError(err?.message || 'Unable to load market data from provider.');
     } finally {
       setLoading(false);
     }
@@ -119,8 +133,9 @@ export const MarketExplorerView: React.FC<MarketExplorerViewProps> = ({
 
   const handleToggleWatchlist = async () => {
     if (!quote) return;
+    const safeSym = quote.symbol.replace(/[^a-zA-Z0-9_-]/g, '_');
     await addToWatchlist({
-      id: `${userId}_${quote.marketType}_${quote.symbol}_${Date.now()}`,
+      id: `${userId}_${quote.marketType}_${safeSym}_${Date.now()}`,
       userId,
       symbol: quote.symbol,
       name: quote.name,
@@ -137,26 +152,41 @@ export const MarketExplorerView: React.FC<MarketExplorerViewProps> = ({
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-white font-sans">MARKET EXPLORER</h1>
           <p className="text-xs text-slate-400 font-mono">
-            Direct institutional feeds across Cryptocurrencies, Equities & Foreign Exchange
+            Direct feeds across Cryptocurrencies, US & Indian NSE Equities, Commodities & Forex
           </p>
         </div>
 
-        {/* Market Category Pills */}
-        <div className="flex items-center rounded-lg border border-slate-800 bg-[#0c1220] p-1 font-mono text-xs">
-          {(['crypto', 'stocks', 'forex'] as MarketType[]).map((m) => (
+        {/* Market Category Tabs */}
+        <div className="flex flex-wrap items-center rounded-lg border border-slate-800 bg-[#0c1220] p-1 font-mono text-xs gap-1">
+          {(
+            [
+              { id: 'crypto', label: 'Crypto' },
+              { id: 'stocks', label: 'US Stocks' },
+              { id: 'indian_equities', label: 'India NSE' },
+              { id: 'forex', label: 'Forex' },
+              { id: 'commodities', label: 'Gold / Metals' },
+            ] as Array<{ id: MarketType; label: string }>
+          ).map((m) => (
             <button
-              key={m}
+              key={m.id}
               onClick={() => {
-                setSelectedMarket(m);
-                setSelectedSymbol(m === 'crypto' ? 'BTC' : m === 'stocks' ? 'NVDA' : 'EUR/USD');
+                setSelectedMarket(m.id);
+                const defaults: Record<MarketType, string> = {
+                  crypto: 'BTC',
+                  stocks: 'NVDA',
+                  indian_equities: 'RELIANCE.NS',
+                  forex: 'EUR/USD',
+                  commodities: 'XAUUSD',
+                };
+                setSelectedSymbol(defaults[m.id]);
               }}
-              className={`rounded-md px-3 py-1.5 font-bold uppercase transition ${
-                selectedMarket === m
+              className={`rounded-md px-2.5 py-1.5 font-bold uppercase transition ${
+                selectedMarket === m.id
                   ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              {m}
+              {m.label}
             </button>
           ))}
         </div>
@@ -170,9 +200,7 @@ export const MarketExplorerView: React.FC<MarketExplorerViewProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => handleSearch(e.target.value)}
-            placeholder={`Filter ${selectedMarket} assets (e.g. ${
-              selectedMarket === 'crypto' ? 'BTC, ETH, SOL' : selectedMarket === 'stocks' ? 'AAPL, NVDA, SPY' : 'EUR/USD, GBP/USD'
-            })...`}
+            placeholder={`Search global instruments (e.g. BTC, NVDA, RELIANCE.NS, XAUUSD, EUR/USD)...`}
             className="w-full rounded-xl border border-slate-800 bg-[#0c1220] py-2.5 pl-10 pr-4 text-xs font-mono text-slate-200 placeholder-slate-500 focus:border-emerald-500/60 focus:outline-none"
           />
         </div>
@@ -205,7 +233,7 @@ export const MarketExplorerView: React.FC<MarketExplorerViewProps> = ({
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             {/* Left: Asset Identity */}
             <div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 flex-wrap">
                 <h2 className="text-2xl font-black text-white font-mono">{quote.symbol}</h2>
                 <span className="text-xs text-slate-400">{quote.name}</span>
                 <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-slate-300 font-mono">
@@ -226,8 +254,7 @@ export const MarketExplorerView: React.FC<MarketExplorerViewProps> = ({
 
               {/* Data Freshness & Provider Badges */}
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                <span className="flex items-center gap-1 text-emerald-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span className="text-emerald-400">
                   Source: <strong>{quote.provider}</strong>
                 </span>
                 <span className="text-slate-500">•</span>
@@ -252,21 +279,28 @@ export const MarketExplorerView: React.FC<MarketExplorerViewProps> = ({
             {/* Right: Price & Quick Action Buttons */}
             <div className="flex flex-wrap items-center gap-3">
               <div className="text-right">
-                <div className="text-2xl font-black text-white font-mono">
-                  ${quote.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
+                <div className="text-2xl font-black text-white font-mono tabular-nums">
+                  {quote.currency === 'INR' ? '₹' : '$'}
+                  {quote.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
                 </div>
                 <div
-                  className={`text-xs font-mono font-bold ${
+                  className={`text-xs font-mono font-bold tabular-nums ${
                     quote.change24hPercent >= 0 ? 'text-emerald-400' : 'text-rose-400'
                   }`}
                 >
                   {quote.change24hPercent >= 0 ? '+' : ''}
-                  {quote.change24hPercent}% ($
+                  {quote.change24hPercent}% ({quote.currency === 'INR' ? '₹' : '$'}
                   {quote.change24h.toFixed(2)})
                 </div>
               </div>
 
               <div className="flex items-center gap-2 border-l border-slate-800 pl-3">
+                <button
+                  onClick={() => onNavigate('mt5-terminal', { symbol: quote.symbol, market: quote.marketType })}
+                  className="rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-3 py-2 text-xs font-mono font-bold text-cyan-300 hover:bg-cyan-900/40"
+                >
+                  MT5 Terminal
+                </button>
                 <button
                   onClick={() => onNavigate('ai-research', { symbol: quote.symbol, market: quote.marketType })}
                   className="rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3 py-2 text-xs font-mono font-bold text-emerald-300 hover:bg-emerald-900/40"
@@ -289,10 +323,24 @@ export const MarketExplorerView: React.FC<MarketExplorerViewProps> = ({
       <FinancialChart
         candles={candles}
         symbol={selectedSymbol}
+        market={selectedMarket}
         provider={candlesProvider}
         selectedInterval={timeframe}
         onSelectInterval={setTimeframe}
-        height={420}
+        height={460}
+        loading={loading}
+        error={chartError}
+        supportedIntervals={supportedIntervals}
+        dataType={dataType}
+        dataFreshness={dataFreshness}
+        aggregatedFrom={aggregatedFrom}
+        lastUpdated={quote?.timestamp}
+        userId={userId}
+        onSymbolChange={(sym, mkt) => {
+          setSelectedSymbol(sym);
+          if (mkt) setSelectedMarket(mkt as MarketType);
+        }}
+        onTradeAction={() => onNavigate('mt5-terminal', { symbol: selectedSymbol, market: selectedMarket })}
       />
 
       {/* Technical Indicators Summary Cards */}

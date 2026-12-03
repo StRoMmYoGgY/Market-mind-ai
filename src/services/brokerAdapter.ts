@@ -294,6 +294,7 @@ class SimulatedMT5BrokerAdapter implements IBrokerAdapter {
     };
 
     // Update remaining open position
+    const prevMargin = target.margin || 0;
     const remainingLots = Number((target.quantity - closeLots).toFixed(2));
     const remainingMargin = calculateRequiredMargin(
       spec,
@@ -310,7 +311,7 @@ class SimulatedMT5BrokerAdapter implements IBrokerAdapter {
 
     // Update balance and margins
     const newBalance = account.balance + netPnl;
-    const marginDiff = (target.margin || 0) - remainingMargin;
+    const marginDiff = Math.max(0, prevMargin - remainingMargin);
     const newMargin = Math.max(0, (account.margin ?? 0) - marginDiff);
     const newEquity = newBalance;
     const newFreeMargin = newEquity - newMargin;
